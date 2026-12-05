@@ -150,6 +150,12 @@ export function installProductStore(store, crypt,env) {
       return result.map(row=>{const {raw_update,...view}=row;return {...view,data:JSON.parse(crypt.open(row.data,`event:${row.id}:data`))};});
     },
     async statistics(userId,projectId) {await this.project(userId,projectId);return rows('SELECT environment,type,source,COUNT(*) AS count FROM business_events WHERE user_id=? AND project_id=? GROUP BY environment,type,source',[userId,projectId]);},
+    async miniAppAttribution(projectId,environment,ref) {
+      const row=await one("SELECT id,data FROM business_events WHERE project_id=? AND environment=? AND type='link_visit' AND event_key=?",[projectId,environment,digest('mini-app:'+ref)]);
+      if(!row)return null;
+      const {tgid,campaignid}=JSON.parse(crypt.open(row.data,`event:${row.id}:data`));
+      return {tgid,campaignid};
+    },
     async cleanProductData(eventDays,rawDays) {
       const now=Date.now();await pool.execute('UPDATE business_events SET raw_update=NULL WHERE raw_update IS NOT NULL AND occurred_at<?',[now-rawDays*86400000]);
       await pool.execute('DELETE FROM business_events WHERE occurred_at<?',[now-eventDays*86400000]);

@@ -6,6 +6,7 @@ import { integer,validateConfig,rate,requireAdmin,audit,adminIPGuard } from './s
 import { isTask } from './jobs.js';
 import { withLease } from './queue-store.js';
 import { adminOperation,adminRoute } from './admin.js';
+import { miniAppHtml,miniAppScript } from './mini-app.js';
 
 export function clientIP(req,env){
   const hops=integer(env,'TRUST_PROXY_HOPS',0,0,10);const direct=req.socket.remoteAddress||'unknown';
@@ -31,6 +32,16 @@ export function createApplication({store,auth,service,jobs,deliveries,products,e
       await rate(auth.cache,env,webhook?'webhook-ingress':'ingress',ip,integer(env,webhook?'WEBHOOK_IP_PER_MINUTE':'API_IP_PER_MINUTE',webhook?1200:120,1,10000));
       if(method==='POST'&&['/auth/register/start','/auth/login/start','/auth/password/reset/start','/v1/login/start'].includes(path))await rate(auth.cache,env,'code-ip-second',ip,integer(env,'OTP_IP_QPS',1,1,100),1);
       if(method==='GET'&&path.startsWith('/r/')&&deliveries.redirect){const destination=await deliveries.redirect(path.slice(3),{request_id:requestId,ip,user_agent:[...(req.headers['user-agent']||'')].slice(0,512).join('')});res.writeHead(302,{Location:destination,'Referrer-Policy':'no-referrer'});res.end();return;}
+      if(method==='GET'&&(path==='/mini-app'||path==='/mini-app.js')){
+        const page=path==='/mini-app';
+        res.writeHead(200,{'Content-Type':page?'text/html; charset=utf-8':'text/javascript; charset=utf-8',
+          'Content-Security-Policy':"default-src 'none'; script-src 'self' https://telegram.org; connect-src 'self'; base-uri 'none'; form-action 'none'",
+          'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'});
+        res.end(page?miniAppHtml:miniAppScript);
+        return;
+      }
+      if(method==='POST'&&path==='/mini-app/open')return respond(200,await deliveries.miniApp.open(await bodyOf(req)));
+      if(method==='POST'&&path==='/mini-app/resolve')return respond(200,await deliveries.miniApp.resolve((await bodyOf(req)).ref,req.headers.authorization));
       if(path.startsWith('/admin/')){
         if(adminContext.action==='admin.login'){
           let result;

@@ -7,13 +7,20 @@ import { workflowContext } from './execution-context.js';
 const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
 const text=(value,name,max)=>{if(typeof value!=='string'||!value.trim()||value.length>max)throw new Failure(400,`${name} 格式无效`);return value.trim();};
 export function projectInput(body) {
-  const allowed=['account_id','name','customer_id','test_bot','production_bot','landing_url','card_text','card_image','button_text','test_user_ids','channel'];
+  const allowed=['account_id','name','customer_id','test_bot','production_bot','landing_url','card_text','card_image','button_text','test_user_ids','channel','mini_app'];
   if(Object.keys(body).some(key=>!allowed.includes(key))||!uuid(body.account_id))throw new Failure(400,'项目参数或 account_id 无效');
   const bot=(value)=>{if(!value||typeof value!=='object'||Object.keys(value).some(key=>!['name','username'].includes(key)))throw new Failure(400,'需要测试和生产 Bot 信息');const username=text(value.username,'username',32);if(!/^[a-z][a-z0-9_]{4,31}$/i.test(username)||!/bot$/i.test(username))throw new Failure(400,'Bot 用户名无效');return {name:text(value.name,'Bot name',64),username};};
   const test=bot(body.test_bot),production=bot(body.production_bot);
   if(test.username.toLowerCase()===production.username.toLowerCase())throw new Failure(400,'测试与生产必须使用不同 Bot');
   if(!Array.isArray(body.test_user_ids)||body.test_user_ids.length<1||body.test_user_ids.length>100||body.test_user_ids.some(id=>typeof id!=='string'||!/^\d{1,16}$/.test(id)))throw new Failure(400,'test_user_ids 必须为 1–100 个 Telegram 数字用户 ID 字符串');
   const {webhook_secret,...landing}=landingConfig(body);
+  if(body.mini_app!==undefined&&typeof body.mini_app!=='boolean')throw new Failure(400,'mini_app 必须为布尔值');
+  if(body.mini_app){
+    const destination=new URL(landing.landing_url);
+    const records=destination.searchParams.getAll('record');
+    if(destination.protocol!=='https:'||records.length!==1||records[0]!=='{record_data}')throw new Failure(400,'Mini App 落地页需要 HTTPS 和一个 record={record_data} 参数');
+    landing.mini_app=true;
+  }
   let channel=null;
   if(body.channel!==undefined&&body.channel!==null){if(typeof body.channel!=='object'||Object.keys(body.channel).some(key=>!['title','about','post_text'].includes(key)))throw new Failure(400,'Channel 配置无效');channel={title:text(body.channel.title,'channel title',128),about:body.channel.about||'',post_text:body.channel.post_text?text(body.channel.post_text,'post_text',3000):null};if(typeof channel.about!=='string'||channel.about.length>255)throw new Failure(400,'Channel about 无效');}
   return {account_id:body.account_id,name:text(body.name,'name',128),customer_id:landing.customer_id,config:{test_bot:test,production_bot:production,landing,test_user_ids:[...new Set(body.test_user_ids)],channel}};

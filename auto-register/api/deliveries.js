@@ -4,9 +4,10 @@ import { botApi } from './conversion.js';
 import { credentials,integer,rate,audit } from './security.js';
 import { queueStore,withLease } from './queue-store.js';
 import { trackedLink } from './tracking.js';
+import { createMiniApp, makeMiniAppUrl } from './mini-app.js';
 
 export class Deliveries {
-  constructor(store,auth,env,send=botApi){this.store=store;this.auth=auth;this.env=env;this.send=send;this.crypt=credentials(env);this.queue=queueStore(store,'webhook_deliveries','sending');this.lastCleanup=0;}
+  constructor(store,auth,env,send=botApi){this.store=store;this.auth=auth;this.env=env;this.send=send;this.crypt=credentials(env);this.miniApp=createMiniApp(store,env,this.crypt);this.queue=queueStore(store,'webhook_deliveries','sending');this.lastCleanup=0;}
   view(row){if(!row)throw new Failure(404,'投递不存在');return {bot_id:row.bot_id,update_id:row.update_id,status:row.status,attempts:row.attempts,message_id:row.remote_message_id||null,updated_at:Number(row.updated_at)};}
   async receive(botId,secret,update){
     const config=await this.store.webhookBot(botId);if(!config)throw new Failure(404,'Bot 未配置');
@@ -101,8 +102,15 @@ export class Deliveries {
         const policy=this.store.botPolicy?await this.store.botPolicy(row.bot_id):null;
         if(policy&&(policy.status!=='active'||policy.environment==='production'&&!policy.published_version||policy.environment==='test'&&!policy.config.test_user_ids.includes(payload.telegram_user_id)))throw new Failure(403,'资源业务已停止','PROJECT_INACTIVE');
         const landing=payload.project_id?(await this.store.projectConfig(payload.project_id,payload.version)).landing:config;
-        const link=this.trackedLink(row.bot_id,payload,landing.landing_url);
-        const action=async()=>{const result=await this.send(config.token,landing.card_image?'sendPhoto':'sendMessage',{chat_id:payload.chat_id,...(landing.card_image?{photo:landing.card_image,caption:landing.card_text}:{text:landing.card_text}),reply_markup:{inline_keyboard:[[{text:landing.button_text,url:link}]]}});remoteAccepted=true;payload.remote_sent_at=Date.now();messageId=result?.message_id==null?null:String(result.message_id);return result;};
+        const button={text:landing.button_text};
+        if(landing.mini_app){
+          button.web_app={url:makeMiniAppUrl(this.env.PUBLIC_BASE_URL,this.crypt,{
+            bot:String(row.bot_id),tgid:payload.telegram_user_id,source:payload.source,update:row.update_id,project:payload.project_id,
+            version:payload.version,environment:payload.environment,epoch:businessEpoch,projectEpoch:payload.project_epoch,
+            expiresAt:Date.now()+integer(this.env,'TRACKING_LINK_TTL_SECONDS',86400,60,604800)*1000,
+          })};
+        }else button.url=this.trackedLink(row.bot_id,payload,landing.landing_url);
+        const action=async()=>{const result=await this.send(config.token,landing.card_image?'sendPhoto':'sendMessage',{chat_id:payload.chat_id,...(landing.card_image?{photo:landing.card_image,caption:landing.card_text}:{text:landing.card_text}),reply_markup:{inline_keyboard:[[button]]}});remoteAccepted=true;payload.remote_sent_at=Date.now();messageId=result?.message_id==null?null:String(result.message_id);return result;};
         if(this.store.dispatch)await this.store.dispatch(config.user_id,businessEpoch,'card_send',action,payload.project_id,payload.project_epoch);else await action();
         await this.finish(row,'sent',Date.now(),{message_id:messageId,payload,event:this.sentEvent(row,payload,config.user_id,messageId)});
       }
