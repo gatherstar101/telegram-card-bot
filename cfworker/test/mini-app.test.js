@@ -1,0 +1,77 @@
+import { createHmac } from 'node:crypto';
+import { env } from 'cloudflare:workers';
+import { beforeEach,it,expect } from 'vitest';
+import { reset } from 'cloudflare:test';
+import worker from '../src/index.js';
+import { miniAppRoute } from '../src/mini-app.js';
+
+const botToken = '100018:' + 'a'.repeat(35);
+const resolver = 'local-unit-test-resolver-secret-42';
+const hook = 'local-unit-test-webhook-secret-42';
+const config = () => ({
+  ...env,
+  TMA_BOT_TOKEN: botToken,
+  TMA_RESOLVER_SECRET: resolver,
+  TMA_WEBHOOK_SECRET: hook,
+  TMA_LANDING_URL: 'https://customer.example.test/?signup=1&aw_lang=th&record={record_data}',
+});
+const post = (path,body,headers={}) => new Request('https://bot.example.test'+path, {
+  method:'POST', headers:{'Content-Type':'application/json',...headers}, body:JSON.stringify(body),
+});
+function data(id=9001,source='gs_72156',token=botToken) {
+  const fields={auth_date:String(Math.floor(Date.now()/1000)),user:JSON.stringify({id})};
+  if(source)fields.start_param=source;
+  const check=Object.keys(fields).sort().map(field=>field+'='+fields[field]).join('\n');
+  const key=createHmac('sha256','WebAppData').update(token).digest();
+  return new URLSearchParams({...fields,hash:createHmac('sha256',key).update(check).digest('hex')}).toString();
+}
+
+beforeEach(async()=>{await reset();});
+
+it('opens a single environment-configured Bot, stores an opaque D1 record, and resolves only with the Relay secret',async()=>{
+  const settings=config();
+  const request=()=>post('/mini-app/open',{initData:data()});
+  const page=await worker.fetch(new Request('https://bot.example.test/mini-app'),settings);
+  expect(page.status).toBe(200);
+  const opened=await worker.fetch(request(),settings);
+  expect(opened.status).toBe(200);
+  const destination=new URL((await opened.json()).url);
+  const ref=destination.searchParams.get('record');
+  expect(ref).toMatch(/^gs_tma_[a-zA-Z0-9_-]{32}$/);
+  expect(destination.searchParams.get('aw_lang')).toBe('th');
+  const row=await env.DB.prepare('SELECT payload FROM gs_mini_app_attribution WHERE ref=?').bind(ref).first();
+  expect(row.payload).toMatch(/^[a-zA-Z0-9_-]+$/);
+  expect((await worker.fetch(post('/mini-app/resolve',{ref}),settings)).status).toBe(401);
+  const headers={Authorization:'Bearer '+resolver};
+  const resolution=await worker.fetch(post('/mini-app/resolve',{ref},headers),settings);
+  expect(await resolution.json()).toEqual({tgid:'9001',campaignid:'72156'});
+  await env.DB.prepare('UPDATE gs_mini_app_attribution SET expires_at=0 WHERE ref=?').bind(ref).run();
+  expect((await worker.fetch(post('/mini-app/resolve',{ref},headers),settings)).status).toBe(404);
+});
+
+it('rejects a different Bot signature and strips the placeholder on visits without a campaign',async()=>{
+  const settings=config();
+  expect((await worker.fetch(post('/mini-app/open',{initData:data(9001,'gs_72156','wrong-token')}),settings)).status).toBe(401);
+  const opened=await worker.fetch(post('/mini-app/open',{initData:data(9001,'')}),settings);
+  expect(new URL((await opened.json()).url).searchParams.has('record')).toBe(false);
+});
+
+it('binds the optional /start card to the original visitor and keeps the campaign in its launch',async()=>{
+  const settings=config();
+  const path='/webhooks/100018';
+  const update={update_id:42,message:{chat:{id:9001,type:'private'},from:{id:9001},text:'/start gs_72156'}};
+  let launch;
+  const fetcher=async(url,options)=>{
+    expect(url).toBe('https://api.telegram.org/bot'+botToken+'/sendMessage');
+    const payload=JSON.parse(options.body);
+    launch=new URL(payload.reply_markup.inline_keyboard[0][0].web_app.url).searchParams.get('launch');
+    return Response.json({ok:true});
+  };
+  const headers={'X-Telegram-Bot-Api-Secret-Token':hook};
+  expect((await miniAppRoute(post(path,update,headers),settings,path,null,fetcher)).status).toBe(200);
+  expect((await worker.fetch(post('/mini-app/open',{launch,initData:data(9002,'')}),settings)).status).toBe(403);
+  const opened=await worker.fetch(post('/mini-app/open',{launch,initData:data(9001,'')}),settings);
+  const ref=new URL((await opened.json()).url).searchParams.get('record');
+  const resolved=await worker.fetch(post('/mini-app/resolve',{ref},{Authorization:'Bearer '+resolver}),settings);
+  expect(await resolved.json()).toEqual({tgid:'9001',campaignid:'72156'});
+});

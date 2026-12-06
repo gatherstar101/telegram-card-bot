@@ -1,20 +1,30 @@
 import initialSchema from '../migrations/0001_init.sql';
+import miniAppSchema from '../migrations/0002_mini_app_attribution.sql';
 import { Failure } from '../../auto-register/api/errors.js';
 
 const initialized = new WeakSet();
+const miniAppInitialized = new WeakSet();
 // Cache only successful initialization. Concurrent first requests can each run
 // the idempotent batch; no request awaits another request's in-flight I/O.
-export async function ensureSchema(db) {
+async function applyMigration(db,sql,name,cache) {
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') throw new Failure(503,'请在 Cloudflare Bindings 中关联名为 DB 的 D1 数据库');
-  if (initialized.has(db)) return;
+  if (cache.has(db)) return;
   // Do not rewrite an already published migration. Make the bootstrap copy
   // idempotent and record its application in Wrangler's migration ledger.
-  const statements = initialSchema
+  const statements = sql
     .replace(/^CREATE TABLE /gm,'CREATE TABLE IF NOT EXISTS ')
     .replace(/^CREATE INDEX /gm,'CREATE INDEX IF NOT EXISTS ')
     .split(';').map(sql=>sql.trim()).filter(Boolean);
   statements.unshift('CREATE TABLE IF NOT EXISTS d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT UNIQUE,applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)');
-  statements.push("INSERT OR IGNORE INTO d1_migrations(name) VALUES('0001_init.sql')");
-  await db.batch(statements.map(sql=>db.prepare(sql)));
-  initialized.add(db);
+  const ledger = db.prepare('INSERT OR IGNORE INTO d1_migrations(name) VALUES(?)').bind(name);
+  await db.batch([...statements.map(statement=>db.prepare(statement)),ledger]);
+  cache.add(db);
+}
+
+export function ensureSchema(db) {
+  return applyMigration(db,initialSchema,'0001_init.sql',initialized);
+}
+
+export function ensureMiniAppSchema(db) {
+  return applyMigration(db,miniAppSchema,'0002_mini_app_attribution.sql',miniAppInitialized);
 }

@@ -1,5 +1,7 @@
 # Cloudflare Bot 自动化 API
 
+AquaWon 的 [Mini App 接入与 Cloudflare 运行配置](MINI-APP.md) 支持直接使用 BotFather 创建的 Bot。
+
 Workers HTTP API + D1 四表 + Durable Objects 鉴权和 Telegram 账号协调。通过 Dashboard 关联资源，在 Settings → Variables and Secrets 配置运行时业务变量；构建无需业务环境变量、Account ID 或 D1 UUID。原生 Workers Builds 部署会保留界面设置的普通变量和 Secrets。
 
 平台验证码默认 10 分钟、登录态 2 小时，Telegram StringSession 长期保存在 D1。首次业务请求自动初始化四张表，不需要本地 `.env` 或预先执行云端 SQL 才能启动业务。完整架构、API 请求 / 响应、持久化和 Docker 数据迁移见 [主 README](../README.md)。
