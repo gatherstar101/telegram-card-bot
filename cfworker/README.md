@@ -1,6 +1,6 @@
 # Cloudflare Bot 自动化 API
 
-AquaWon 的 [Mini App 接入与 Cloudflare 运行配置](MINI-APP.md) 支持直接使用 BotFather 创建的 Bot。
+**AquaWon 使用专用部署配置。** 在本目录发布 `@aquawon_bot` 时，使用 [wrangler.aquawon.jsonc](wrangler.aquawon.jsonc)，入口为 [src/aquawon.js](src/aquawon.js)，数据库绑定为 `DB → aquawon-tma-attribution`。下文默认的 `npm run deploy` 使用 `wrangler.jsonc`，目标是通用平台 `telegram-cfworker-api`。AquaWon 的 BotFather 设置、改图改文案位置和发布命令见 [Mini App 维护说明](MINI-APP.md)。
 
 Workers HTTP API + D1 四表 + Durable Objects 鉴权和 Telegram 账号协调。通过 Dashboard 关联资源，在 Settings → Variables and Secrets 配置运行时业务变量；构建无需业务环境变量、Account ID 或 D1 UUID。原生 Workers Builds 部署会保留界面设置的普通变量和 Secrets。
 
@@ -19,7 +19,7 @@ Workers HTTP API + D1 四表 + Durable Objects 鉴权和 Telegram 账号协调�
 | `campaign_id` | 本次入口关联的广告 Campaign ID，自然流量为 `NULL` |
 | `open_mode` | `tma` 表示点击「สมัครสมาชิก」在小程序内继续，`browser` 表示点击「เปิดในเบราว์เซอร์」打开外部浏览器 |
 
-同一次打开页面时，每个按钮各记一次。同一用户先后点击两个按钮会留下两行。连点同一按钮或网络重试会合并，重新打开页面后再点会产生新记录。旧版已经采集的记录归为 `tma`，外部浏览器点击从新版上线后开始采集。注册成功数据见客户 S2S 回传。
+同一次打开页面时，每个按钮各记一次。同一用户先后点击两个按钮会留下两行。连点同一按钮或网络重试会合并，重新打开页面后再点会产生新记录。迁移把旧版已经采集的记录归为 `tma`。外部浏览器记录从含 `/mini-app/browser-click` 的版本部署后开始采集。私聊中的「สมัครสมาชิก | Sign Up」只打开小程序，入口页里的两个注册按钮才写入本表。注册成功数据见客户 S2S 回传。
 
 ### 按 UTC+0 时间段查询全部明细
 
