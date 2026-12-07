@@ -4,6 +4,10 @@
 
 **Cloudflare 版本只需安装和构建 `cfworker/`，部署整个仓库中的共享业务代码。** 无需部署 MySQL、Redis 或 Docker。`auto-register/` 保留原 Node.js Docker 部署方式，`card-bot/` 保留 Legacy 单 Bot 卡片 Worker。
 
+维护 `@aquawon_bot` 时，使用 `feature-cfworker` 分支的独立 Worker `aquawon-tma`。它接收私聊 `/start`、发送带小程序按钮的图片卡片，并将广告归因短码带入 AquaWon 注册页。下文的邮箱登录、创建 Bot 和 Channel 步骤属于通用自动化平台。
+
+- [AquaWon 入口链接、欢迎卡片维护和发布验收](cfworker/MINI-APP.md)
+- [按时间查询和导出 AquaWon 注册点击日志](cfworker/README.md#aquawon-click-logs)
 - [设计与架构](#architecture)
 - [环境变量](#configuration)
 - [本地运行、构建和云端部署](#build-and-verify)
@@ -52,7 +56,7 @@ flowchart LR
 
 `user_id` 在首次邮箱验证成功时自动生成，不由调用方自定义。每次发起新的 Telegram 登录生成一个 `account_id`，调用方保存它，或登录后通过 `GET /v1/accounts` 获取自己的列表。资源路径检查用户归属，访问他人的账号返回 404。Telegram 的 64 位频道 ID、access_hash 和 random_id 以字符串保存，避免 JavaScript 数字丢失精度。
 
-客户 Landing Page 是客户已有的完整 URL；服务负责卡片按钮和频道引导链接，不生成或托管页面，也没有转化归因统计。频道成员需主动打开 Bot 并点击 Start 才能收到私聊卡片。Bot 创建通过个人账号与 BotFather 英文对话完成，仍受 Telegram 账号限制和用户名可用性影响。
+通用自动化平台把客户已有的 Landing Page URL 用于卡片按钮和频道引导链接，注册和转化统计由客户处理。频道成员需主动打开 Bot 并点击 Start 才能收到私聊卡片。Bot 创建通过个人账号与 BotFather 英文对话完成，仍受 Telegram 账号限制和用户名可用性影响。
 
 ```text
 cfworker/                  Cloudflare 主服务，安装依赖和构建的入口
@@ -528,7 +532,7 @@ npx wrangler d1 execute YOUR_D1_DATABASE_NAME --remote --file ../data/d1-export.
 
 可选 `npm run probe:telegram` 已在本地 workerd 验证真实 Workers TCP 接口、MTProto 握手、Telegram 服务器配置查询及连接关闭。它使用临时未登录会话，未提交手机号验证码，不能证明真实用户登录或 Bot 创建成功。
 
-尚未部署到真实 Cloudflare 账户，未验证云端 D1 / Durable Objects 配额或真实邮箱投递；用户登录、真实 Bot/Channel 创建及生产 Webhook 需要配置邮件服务和 Cloudflare 资源后再做端到端验证。
+上述测试覆盖通用自动化平台的本地流程。云端 D1 / Durable Objects 配额、邮箱投递、真实用户登录和 Bot/Channel 创建需要在对应部署环境验收。独立 AquaWon Worker 的发布验收见 [Mini App 维护说明](cfworker/MINI-APP.md#aquawon-release-checks)。
 
 <a id="legacy-card-bot"></a>
 <a id="docker-部署"></a>
