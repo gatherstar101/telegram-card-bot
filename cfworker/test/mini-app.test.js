@@ -165,9 +165,17 @@ it('binds the optional /start card to the original visitor and keeps the campaig
   let launch;
   const fetcher=async(url,options)=>{
     const outbound = new Request(url, options);
-    expect(outbound.url).toBe('https://api.telegram.org/bot'+botToken+'/sendMessage');
+    expect(outbound.url).toBe('https://api.telegram.org/bot'+botToken+'/sendPhoto');
     expect(outbound.redirect).toBe('manual');
     const payload = await outbound.json();
+    expect(payload.caption).toContain('💰 โบนัสฝากครั้งแรก 50% สูงสุด 5,000 USDT');
+    expect(payload.reply_markup.inline_keyboard[0][0].text).toBe('สมัครสมาชิก | Sign Up');
+    expect(payload.photo).toBe('https://bot.example.test/mini-app/welcome-v2-003.jpg');
+    const photo = await aquaWonWorker.fetch(new Request(payload.photo), settings);
+    expect(photo.status).toBe(200);
+    expect(photo.headers.get('Content-Type')).toBe('image/jpeg');
+    const digest = await crypto.subtle.digest('SHA-256', await photo.arrayBuffer());
+    expect(Buffer.from(digest).toString('hex')).toBe('32176a531cf064537a491f17e03f7df46da52e69674b2ec60f3034e8a348e963');
     launch=new URL(payload.reply_markup.inline_keyboard[0][0].web_app.url).searchParams.get('launch');
     return Response.json({ok:true});
   };

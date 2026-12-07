@@ -4,6 +4,17 @@ import { bodyOf, json } from './http.js';
 import { ensureRegistrationClickSchema } from './schema.js';
 import miniAppStyles from './mini-app.css';
 import aquaWonLogo from './aquawon-logo.jpg';
+import welcomePhoto from './welcome-v2-003.jpg';
+
+const welcomePhotoPath = '/mini-app/welcome-v2-003.jpg';
+const welcomeCaption = `ยินดีต้อนรับสู่ AquaWon 👋
+เลือกเล่นบาคาร่าสด สล็อต และเกมยิงปลา ฝากและถอนด้วย USDT ได้
+
+🎁 โบนัสสมาชิกใหม่ 2 USDT
+สมัครสมาชิกแล้วกดรับที่หน้าโปรโมชัน ต้องทำยอดเดิมพันที่เข้าเงื่อนไขให้ครบ 50 USDT ก่อนถอน
+
+💰 โบนัสฝากครั้งแรก 50% สูงสุด 5,000 USDT
+ฝาก USDT ครั้งแรกแล้วกดรับที่หน้าโปรโมชัน มีเงื่อนไขทำยอดเดิมพัน 8 เท่า`;
 
 const refPattern = /^gs_tma_[a-zA-Z0-9_-]{32}$/;
 const botIdPattern = /^[1-9]\d{0,15}$/;
@@ -195,14 +206,16 @@ async function webhook(request, env, fetcher) {
   const destination = new URL('/mini-app', base);
   const claims = { tgid: String(message.from.id), source: start[1] || null, updateId: update.update_id, expiresAt: Date.now() + 86400000 };
   destination.searchParams.set('launch', seal(launchKey(bot), bot.id, claims));
-  const result = await fetcher('https://api.telegram.org/bot' + bot.token + '/sendMessage', {
+  const result = await fetcher('https://api.telegram.org/bot' + bot.token + '/sendPhoto', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     redirect: 'manual',
     signal: AbortSignal.timeout(10000),
     body: JSON.stringify({
-      chat_id: message.chat.id, text: 'เปิด AquaWon',
-      reply_markup: { inline_keyboard: [[{ text: 'เปิด AquaWon', web_app: { url: destination.href } }]] },
+      chat_id: message.chat.id,
+      photo: new URL(welcomePhotoPath, base).href,
+      caption: welcomeCaption,
+      reply_markup: { inline_keyboard: [[{ text: 'สมัครสมาชิก | Sign Up', web_app: { url: destination.href } }]] },
     }),
   }).catch(() => null);
   if (!result?.ok) throw new Failure(502, 'Telegram 发送卡片失败');
@@ -211,9 +224,10 @@ async function webhook(request, env, fetcher) {
 
 export async function miniAppRoute(request, env, path, ensureSchema, fetcher = fetch) {
   const asset = miniAppAssets.get(path);
-  if (request.method === 'GET' && asset) {
+  const photoHead = request.method === 'HEAD' && path === welcomePhotoPath;
+  if ((request.method === 'GET' || photoHead) && asset) {
     configuredBot(env);
-    return new Response(asset.body, { headers: {
+    return new Response(photoHead ? null : asset.body, { headers: {
       'Content-Type': asset.type,
       'Cache-Control': 'no-store',
       'Content-Security-Policy': "default-src 'none'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'",
@@ -339,4 +353,5 @@ const miniAppAssets = new Map([
   ['/mini-app.js', { body: miniAppScript, type: 'text/javascript; charset=utf-8' }],
   ['/mini-app/entry.css', { body: miniAppStyles, type: 'text/css; charset=utf-8' }],
   ['/mini-app/logo.jpg', { body: aquaWonLogo, type: 'image/jpeg' }],
+  [welcomePhotoPath, { body: welcomePhoto, type: 'image/jpeg' }],
 ]);
