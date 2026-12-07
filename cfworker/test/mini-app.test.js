@@ -5,6 +5,7 @@ import { reset } from 'cloudflare:test';
 import worker from '../src/index.js';
 import aquaWonWorker from '../src/aquawon.js';
 import { miniAppRoute } from '../src/mini-app.js';
+import originalClickSchema from '../migrations/0003_mini_app_registration_clicks.sql';
 
 const botToken = '100018:' + 'a'.repeat(35);
 const resolver = 'local-unit-test-resolver-secret-42';
@@ -94,7 +95,7 @@ it('rejects a different Bot signature and strips the placeholder on visits witho
   expect(new URL((await opened.json()).url).searchParams.has('record')).toBe(false);
 });
 
-it('logs verified in-app registration clicks once per opened page, including organic traffic', async () => {
+it('logs each button once per verified opening, including organic traffic', async () => {
   const settings = config();
   const visitor = 5001234567;
   const open = async source => {
@@ -102,31 +103,59 @@ it('logs verified in-app registration clicks once per opened page, including org
     expect(response.status).toBe(200);
     return response.json();
   };
-  const click = (clickTicket, extra = {}) => aquaWonWorker.fetch(
-    post('/mini-app/register-click', { clickTicket, ...extra }), settings
-  );
+  const click = (clickTicket, extra = {}) => aquaWonWorker.fetch(post('/mini-app/register-click', { clickTicket, ...extra }), settings);
+  const browserClick = clickTicket => aquaWonWorker.fetch(post('/mini-app/browser-click', { clickTicket, open_mode: 'tma' }), settings);
   const paid = await open('gs_72156');
   const organic = await open('');
   await open('gs_999');
   expect(await env.DB.prepare("SELECT name FROM sqlite_master WHERE name='gs_mini_app_registration_clicks'").first()).toBeNull();
   expect((await click(null, { tgid: '1', campaign_id: '2' })).status).toBe(401);
   expect((await click('invalid')).status).toBe(401);
+  expect((await browserClick('invalid')).status).toBe(401);
 
   const results = await Promise.all([click(paid.clickTicket), click(paid.clickTicket)]);
   expect(results.map(r => r.status)).toEqual([204, 204]);
   const rows = () => env.DB.prepare(
-    'SELECT tgid, campaign_id, clicked_at FROM gs_mini_app_registration_clicks ORDER BY rowid'
+    'SELECT tgid, campaign_id, clicked_at, open_mode FROM gs_mini_app_registration_clicks ORDER BY rowid'
   ).all().then(result => result.results);
   const first = await rows();
-  expect(first).toEqual([{ tgid: String(visitor), campaign_id: '72156', clicked_at: expect.stringMatching(/^\d{4}-.*Z$/) }]);
+  expect(first).toEqual([{ tgid: String(visitor), campaign_id: '72156', open_mode: 'tma', clicked_at: expect.stringMatching(/^\d{4}-.*Z$/) }]);
   expect((await click(paid.clickTicket)).status).toBe(204);
   expect(await rows()).toEqual(first);
+  const browsers = await Promise.all([browserClick(paid.clickTicket), browserClick(paid.clickTicket)]);
+  expect(browsers.map(response => response.status)).toEqual([204, 204]);
+  expect((await browserClick(organic.clickTicket)).status).toBe(204);
   expect((await click(organic.clickTicket, { tgid: '1', campaign_id: '2' })).status).toBe(204);
   expect((await click((await open('gs_72156')).clickTicket)).status).toBe(204);
   const all = await rows();
-  expect(all.map(({ tgid, campaign_id }) => [tgid, campaign_id])).toEqual([
-    [String(visitor), '72156'], [String(visitor), null], [String(visitor), '72156'],
+  expect(all.map(({ tgid, campaign_id, open_mode }) => [tgid, campaign_id, open_mode])).toEqual([
+    [String(visitor), '72156', 'tma'], [String(visitor), '72156', 'browser'],
+    [String(visitor), null, 'browser'], [String(visitor), null, 'tma'], [String(visitor), '72156', 'tma'],
   ]);
+});
+
+it('upgrades the original click table under concurrent writes and keeps legacy rows and writers', async () => {
+  const db = env.DB;
+  const ddl = originalClickSchema.split(';').map(s => s.trim()).filter(Boolean);
+  await db.batch(ddl.map(sql => db.prepare(sql)));
+  const legacyInsert = 'INSERT INTO gs_mini_app_registration_clicks (click_id,tgid,campaign_id,clicked_at) VALUES (?,?,?,?)';
+  const original = ['old-click', '5000012345', '345', '2026-12-06T16:00:00.000Z'];
+  await db.prepare(legacyInsert).bind(...original).run();
+
+  const open = await aquaWonWorker.fetch(post('/mini-app/open', { initData: data(9001, '') }), config());
+  const { clickTicket } = await open.json();
+  const results = await Promise.all(['/mini-app/browser-click', '/mini-app/register-click'].map(path =>
+    aquaWonWorker.fetch(post(path, { clickTicket }), config())
+  ));
+  expect(results.map(response => response.status)).toEqual([204, 204]);
+  await db.prepare(legacyInsert).bind('rolling-worker', '9002', null, original[3]).run();
+  expect(await db.prepare('SELECT click_id,tgid,campaign_id,clicked_at,open_mode FROM gs_mini_app_registration_clicks WHERE click_id=?')
+    .bind(original[0]).first()).toEqual({
+      click_id: original[0], tgid: original[1], campaign_id: original[2], clicked_at: original[3], open_mode: 'tma',
+    });
+  expect((await db.prepare('SELECT open_mode,COUNT(*) AS n FROM gs_mini_app_registration_clicks GROUP BY open_mode ORDER BY open_mode').all()).results)
+    .toEqual([{ open_mode: 'browser', n: 1 }, { open_mode: 'tma', n: 3 }]);
+  expect(await db.prepare("SELECT COUNT(*) AS n FROM d1_migrations WHERE name='0004_registration_click_open_mode.sql'").first('n')).toBe(1);
 });
 
 it('binds the optional /start card to the original visitor and keeps the campaign in its launch',async()=>{

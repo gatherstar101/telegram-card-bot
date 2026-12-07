@@ -4,6 +4,7 @@
 
 **Cloudflare 版本只需安装和构建 `cfworker/`，部署整个仓库中的共享业务代码。** 无需部署 MySQL、Redis 或 Docker。`auto-register/` 保留原 Node.js Docker 部署方式，`card-bot/` 保留 Legacy 单 Bot 卡片 Worker。
 
+- [按时间查询和导出 AquaWon 注册点击日志](cfworker/README.md#aquawon-click-logs)
 - [设计与架构](#architecture)
 - [环境变量](#configuration)
 - [本地运行、构建和云端部署](#build-and-verify)

@@ -6,6 +6,45 @@ Workers HTTP API + D1 四表 + Durable Objects 鉴权和 Telegram 账号协调�
 
 平台验证码默认 10 分钟、登录态 2 小时，Telegram StringSession 长期保存在 D1。首次业务请求自动初始化四张表，不需要本地 `.env` 或预先执行云端 SQL 才能启动业务。完整架构、API 请求 / 响应、持久化和 Docker 数据迁移见 [主 README](../README.md)。
 
+<a id="aquawon-click-logs"></a>
+
+## AquaWon 注册点击日志查询
+
+在 Cloudflare 打开 **D1 → aquawon-tma-attribution → Console**。表 `gs_mini_app_registration_clicks` 记录 Telegram 小程序入口页的按钮点击。新版部署后的首次有效点击会自动建表或升级现有表。
+
+| 字段 | 含义 |
+| --- | --- |
+| `clicked_at` | D1 写入时间，UTC，精确到毫秒 |
+| `tgid` | Telegram 已验证的用户数字 ID，以文本保存 |
+| `campaign_id` | 本次入口关联的广告 Campaign ID，自然流量为 `NULL` |
+| `open_mode` | `tma` 表示点击「สมัครสมาชิก」在小程序内继续，`browser` 表示点击「เปิดในเบราว์เซอร์」打开外部浏览器 |
+
+同一次打开页面时，每个按钮各记一次。同一用户先后点击两个按钮会留下两行。连点同一按钮或网络重试会合并，重新打开页面后再点会产生新记录。旧版已经采集的记录归为 `tma`，外部浏览器点击从新版上线后开始采集。注册成功数据见客户 S2S 回传。
+
+### 按 UTC+0 时间段查询全部明细
+
+把下面两个以 `Z` 结尾的 UTC+0 时间改为要查的起点和终点。起点计入本次查询，终点归入下一个时间段。示例覆盖 UTC 2026 年 12 月 7 日全天，也可以指定到毫秒。默认查询两种打开方式的全部明细。
+
+```sql
+SELECT clicked_at AS clicked_at_utc, tgid, campaign_id, open_mode
+FROM gs_mini_app_registration_clicks
+WHERE clicked_at >= strftime('%Y-%m-%dT%H:%M:%fZ', '2026-12-07T00:00:00Z')
+  AND clicked_at <  strftime('%Y-%m-%dT%H:%M:%fZ', '2026-12-08T00:00:00Z')
+ORDER BY clicked_at, rowid;
+```
+
+只查外部浏览器时，在 `ORDER BY` 上一行加 `AND open_mode = 'browser'`。只查小程序内点击时使用 `AND open_mode = 'tma'`。同一位置也可以加 `AND campaign_id = '72156'` 按实际 Campaign 筛选，或加 `AND campaign_id IS NULL` 查看自然流量。
+
+### 将整个时间段导出为 CSV
+
+在本仓库 `codex/aquawon-tma-cfworker` 分支使用 Node.js 22.12 或以上版本。执行账号需要 AquaWon D1 的读取权限。首次使用时在 `cfworker/` 目录运行 `npm ci`，再用 `npx wrangler login` 登录 GatherStar 的 Cloudflare 账号。已有 Wrangler 凭据可直接使用。[Wrangler D1 命令](https://developers.cloudflare.com/d1/wrangler-commands/#d1-execute)
+
+```sh
+node scripts/export-registration-clicks.mjs --from 2026-12-07T00:00:00Z --to 2026-12-08T00:00:00Z --out aquawon-2026-12-07.csv
+```
+
+起止参数均为 UTC+0。只写日期时按当日 00:00:00 UTC 处理，时间也可以写到毫秒。省略 `--mode` 会导出两种方式，加 `--mode browser` 或 `--mode tma` 可单独导出。选择一个新的输出文件名。脚本在开始时确定记录范围与总数，按写入顺序每批最多读取 500 行，核对总行数后生成一个 CSV。CSV 的 `clicked_at_utc` 列保留 UTC+0 时间。用表格软件导入时，`tgid` 和 `campaign_id` 两列可选文本格式。
+
 <a id="configuration"></a>
 
 ## Cloudflare 运行时变量与资源绑定

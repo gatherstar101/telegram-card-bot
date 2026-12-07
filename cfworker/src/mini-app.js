@@ -112,7 +112,7 @@ function registrationResponse(bot, destination, tgid, campaignId) {
   return json({ url: destination.href, clickTicket });
 }
 
-async function recordRegistrationClick(request, env) {
+async function recordRegistrationClick(request, env, openMode) {
   const bot = configuredBot(env);
   const { clickTicket } = await bodyOf(request);
   if (typeof clickTicket !== 'string' || !/^[A-Za-z0-9_-]{1,512}$/.test(clickTicket)) {
@@ -123,9 +123,11 @@ async function recordRegistrationClick(request, env) {
   catch { throw new Failure(401, '注册点击凭据无效'); }
   if (click.expiresAt <= Date.now()) throw new Failure(410, '注册点击凭据已过期');
   await ensureRegistrationClickSchema(env.DB);
+  // Preserve the existing TMA keys; each opening can also record one browser click.
+  const clickId = openMode === 'tma' ? click.id : 'browser:' + click.id;
   await env.DB.prepare(
-    'INSERT INTO gs_mini_app_registration_clicks (click_id, tgid, campaign_id) VALUES (?, ?, ?) ON CONFLICT(click_id) DO NOTHING'
-  ).bind(click.id, click.tgid, click.campaignId).run();
+    'INSERT INTO gs_mini_app_registration_clicks (click_id, tgid, campaign_id, open_mode) VALUES (?, ?, ?, ?) ON CONFLICT(click_id) DO NOTHING'
+  ).bind(clickId, click.tgid, click.campaignId, openMode).run();
   return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 }
 
@@ -221,7 +223,8 @@ export async function miniAppRoute(request, env, path, ensureSchema, fetcher = f
   }
   if (request.method === 'POST') {
     if (path === '/mini-app/open') return openRegistration(request, env, ensureSchema);
-    if (path === '/mini-app/register-click') return recordRegistrationClick(request, env);
+    if (path === '/mini-app/register-click') return recordRegistrationClick(request, env, 'tma');
+    if (path === '/mini-app/browser-click') return recordRegistrationClick(request, env, 'browser');
     if (path === '/mini-app/resolve') return resolveRegistration(request, env, ensureSchema);
     if (isConfiguredMiniAppBot(path, env)) return webhook(request, env, fetcher);
   }
@@ -259,10 +262,10 @@ export const miniAppHtml = `<!doctype html>
 </html>`;
 
 export const miniAppScript = `
-async function sendRegistrationClick(clickTicket) {
+async function sendRegistrationClick(path, clickTicket) {
   const body = JSON.stringify({ clickTicket });
   try {
-    const response = await fetch('/mini-app/register-click', {
+    const response = await fetch(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true,
     });
     if (response.status < 500 && response.status !== 429) return;
@@ -270,7 +273,7 @@ async function sendRegistrationClick(clickTicket) {
     // A WebView can lose the response even when the write succeeded.
   }
   try {
-    navigator.sendBeacon?.('/mini-app/register-click', body);
+    navigator.sendBeacon?.(path, body);
   } catch {
     // Registration still proceeds if the client disallows background requests.
   }
@@ -309,7 +312,7 @@ async function openRegistration() {
       try {
         // Give D1 time to acknowledge the click; keepalive can finish after navigation.
         await Promise.race([
-          sendRegistrationClick(clickTicket),
+          sendRegistrationClick('/mini-app/register-click', clickTicket),
           new Promise(resolve => { timeout = setTimeout(resolve, 1500); }),
         ]);
       } finally {
@@ -318,7 +321,10 @@ async function openRegistration() {
         window.location.assign(url);
       }
     });
-    browser.addEventListener('click', () => app.openLink(url));
+    browser.addEventListener('click', () => {
+      if (clickTicket) void sendRegistrationClick('/mini-app/browser-click', clickTicket);
+      app.openLink(url);
+    });
     status.hidden = true;
     document.getElementById('actions').hidden = false;
   } catch {

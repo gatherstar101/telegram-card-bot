@@ -17,20 +17,9 @@ GatherStar 的独立 Worker `aquawon-tma` 通过 `src/aquawon.js` 提供 Mini Ap
 
 Worker 在首次有效归因请求时自动建立 `gs_mini_app_attribution`。记录加密存入 D1，短码可解析 90 天并在后续归因写入时逐批清理。
 
-## 查看 TMA 内注册按钮点击
+## 注册按钮点击日志
 
-入口页上的第一个「สมัครสมาชิก」按钮会记录用户选择在 TMA 内继续注册的时间。Worker 从本次已验证的 Telegram 启动信息中取得 `tgid` 和 `campaign_id`，自然流量的 `campaign_id` 为 `NULL`。同一次打开页面时连点或重试合并为一条记录。重新打开页面再点会新增一条。该日志统计点击，注册成功继续以客户 S2S 回传为准。
-
-点击凭据只对应本次已验证的页面，有效期为 24 小时。遇到网络或日志服务故障时，页面会尝试补发，最多等候 1.5 秒就继续前往客户注册页。
-
-首次有效点击会在 D1 数据库 `aquawon-tma-attribution` 自动建立表 `gs_mini_app_registration_clicks`。在该库的 Console 运行以下 SQL 可按 UTC 时间查看最近 100 条点击。
-
-```sql
-SELECT clicked_at, tgid, campaign_id
-FROM gs_mini_app_registration_clicks
-ORDER BY clicked_at DESC
-LIMIT 100;
-```
+入口页的两个按钮分别记录 `tma` 和 `browser` 点击。点击凭据只对应本次已验证的页面，有效期为 24 小时。外部浏览器会在用户点击时立即打开。小程序内跳转最多等候日志写入 1.5 秒。按 UTC+0 时间段查询明细、筛选打开方式及导出完整 CSV 的步骤见 [AquaWon 注册点击日志 README](README.md#aquawon-click-logs)。
 
 ## Telegram 与 AdsGram
 

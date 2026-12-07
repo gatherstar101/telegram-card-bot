@@ -1,11 +1,13 @@
 import initialSchema from '../migrations/0001_init.sql';
 import miniAppSchema from '../migrations/0002_mini_app_attribution.sql';
 import registrationClicks from '../migrations/0003_mini_app_registration_clicks.sql';
+import clickOpenMode from '../migrations/0004_registration_click_open_mode.sql';
 import { Failure } from '../../auto-register/api/errors.js';
 
 const initialized = new WeakSet();
 const miniAppInitialized = new WeakSet();
 const clicksInitialized = new WeakSet();
+const clickModesInitialized = new WeakSet();
 // Cache only successful initialization. Concurrent first requests can each run
 // the idempotent batch; no request awaits another request's in-flight I/O.
 async function applyMigration(db,sql,name,cache) {
@@ -31,6 +33,23 @@ export function ensureMiniAppSchema(db) {
   return applyMigration(db,miniAppSchema,'0002_mini_app_attribution.sql',miniAppInitialized);
 }
 
-export function ensureRegistrationClickSchema(db) {
-  return applyMigration(db,registrationClicks,'0003_mini_app_registration_clicks.sql',clicksInitialized);
+export async function ensureRegistrationClickSchema(db) {
+  if (clickModesInitialized.has(db)) return;
+  await applyMigration(db,registrationClicks,'0003_mini_app_registration_clicks.sql',clicksInitialized);
+  const name = '0004_registration_click_open_mode.sql';
+  const hasMode = async () => {
+    const { results } = await db.prepare('PRAGMA table_info(gs_mini_app_registration_clicks)').all();
+    return results.some(column => column.name === 'open_mode');
+  };
+  if (!await hasMode()) {
+    try {
+      await applyMigration(db,clickOpenMode,name,clickModesInitialized);
+      return;
+    } catch (error) {
+      // Another isolate may have added the column since the schema check.
+      if (!await hasMode()) throw error;
+    }
+  }
+  await db.prepare('INSERT OR IGNORE INTO d1_migrations(name) VALUES(?)').bind(name).run();
+  clickModesInitialized.add(db);
 }
