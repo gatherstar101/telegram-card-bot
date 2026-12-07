@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Failure } from '../../auto-register/api/errors.js';
 import { bodyOf, json } from './http.js';
+import { ensureRegistrationClickSchema } from './schema.js';
 import miniAppStyles from './mini-app.css';
 import aquaWonLogo from './aquawon-logo.jpg';
 
@@ -102,6 +103,32 @@ function startClaims(bot, launch, tgid) {
   return claims;
 }
 
+// The opaque ticket binds the click to this verified page opening. A retry
+// carries the same id, while reopening the page creates a new opportunity.
+function registrationResponse(bot, destination, tgid, campaignId) {
+  const clickTicket = seal(launchKey(bot), 'registration-click:' + bot.id, {
+    id: randomBytes(16).toString('hex'), tgid, campaignId, expiresAt: Date.now() + 86400000,
+  });
+  return json({ url: destination.href, clickTicket });
+}
+
+async function recordRegistrationClick(request, env) {
+  const bot = configuredBot(env);
+  const { clickTicket } = await bodyOf(request);
+  if (typeof clickTicket !== 'string' || !/^[A-Za-z0-9_-]{1,512}$/.test(clickTicket)) {
+    throw new Failure(401, '注册点击凭据无效');
+  }
+  let click;
+  try { click = unseal(launchKey(bot), 'registration-click:' + bot.id, clickTicket); }
+  catch { throw new Failure(401, '注册点击凭据无效'); }
+  if (click.expiresAt <= Date.now()) throw new Failure(410, '注册点击凭据已过期');
+  await ensureRegistrationClickSchema(env.DB);
+  await env.DB.prepare(
+    'INSERT INTO gs_mini_app_registration_clicks (click_id, tgid, campaign_id) VALUES (?, ?, ?) ON CONFLICT(click_id) DO NOTHING'
+  ).bind(click.id, click.tgid, click.campaignId).run();
+  return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+}
+
 async function openRegistration(request, env, ensureSchema) {
   const bot = configuredBot(env);
   const { launch, bot: requestedBot, initData } = await bodyOf(request);
@@ -112,7 +139,7 @@ async function openRegistration(request, env, ensureSchema) {
   const destination = landingUrl(env);
   if (!campaignId) {
     destination.searchParams.delete('record');
-    return json({ url: destination.href });
+    return registrationResponse(bot, destination, identity.tgid, null);
   }
 
   const key = attributionKey(env);
@@ -127,7 +154,7 @@ async function openRegistration(request, env, ensureSchema) {
       .bind(ref, bot.id, seal(key, ref, { tgid: identity.tgid, campaignid: campaignId }), now + retentionMs),
   ]);
   destination.searchParams.set('record', ref);
-  return json({ url: destination.href });
+  return registrationResponse(bot, destination, identity.tgid, campaignId);
 }
 
 async function resolveRegistration(request, env, ensureSchema) {
@@ -194,6 +221,7 @@ export async function miniAppRoute(request, env, path, ensureSchema, fetcher = f
   }
   if (request.method === 'POST') {
     if (path === '/mini-app/open') return openRegistration(request, env, ensureSchema);
+    if (path === '/mini-app/register-click') return recordRegistrationClick(request, env);
     if (path === '/mini-app/resolve') return resolveRegistration(request, env, ensureSchema);
     if (isConfiguredMiniAppBot(path, env)) return webhook(request, env, fetcher);
   }
@@ -231,6 +259,23 @@ export const miniAppHtml = `<!doctype html>
 </html>`;
 
 export const miniAppScript = `
+async function sendRegistrationClick(clickTicket) {
+  const body = JSON.stringify({ clickTicket });
+  try {
+    const response = await fetch('/mini-app/register-click', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true,
+    });
+    if (response.status < 500 && response.status !== 429) return;
+  } catch {
+    // A WebView can lose the response even when the write succeeded.
+  }
+  try {
+    navigator.sendBeacon?.('/mini-app/register-click', body);
+  } catch {
+    // Registration still proceeds if the client disallows background requests.
+  }
+}
+
 async function openRegistration() {
   const status = document.getElementById('status');
   const app = window.Telegram?.WebApp;
@@ -249,10 +294,30 @@ async function openRegistration() {
       body: JSON.stringify({ launch, bot, initData: app.initData }),
     });
     if (!response.ok) throw new Error();
-    const { url } = await response.json();
+    const { url, clickTicket } = await response.json();
     const link = document.getElementById('continue');
     const browser = document.getElementById('browser');
     link.href = url;
+    let navigating = false;
+    link.addEventListener('click', async event => {
+      if (!clickTicket || event.defaultPrevented || event.button !== 0 ||
+          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (navigating) return;
+      navigating = true;
+      let timeout;
+      try {
+        // Give D1 time to acknowledge the click; keepalive can finish after navigation.
+        await Promise.race([
+          sendRegistrationClick(clickTicket),
+          new Promise(resolve => { timeout = setTimeout(resolve, 1500); }),
+        ]);
+      } finally {
+        clearTimeout(timeout);
+        navigating = false;
+        window.location.assign(url);
+      }
+    });
     browser.addEventListener('click', () => app.openLink(url));
     status.hidden = true;
     document.getElementById('actions').hidden = false;

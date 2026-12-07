@@ -94,6 +94,41 @@ it('rejects a different Bot signature and strips the placeholder on visits witho
   expect(new URL((await opened.json()).url).searchParams.has('record')).toBe(false);
 });
 
+it('logs verified in-app registration clicks once per opened page, including organic traffic', async () => {
+  const settings = config();
+  const visitor = 5001234567;
+  const open = async source => {
+    const response = await aquaWonWorker.fetch(post('/mini-app/open', { initData: data(visitor, source) }), settings);
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const click = (clickTicket, extra = {}) => aquaWonWorker.fetch(
+    post('/mini-app/register-click', { clickTicket, ...extra }), settings
+  );
+  const paid = await open('gs_72156');
+  const organic = await open('');
+  await open('gs_999');
+  expect(await env.DB.prepare("SELECT name FROM sqlite_master WHERE name='gs_mini_app_registration_clicks'").first()).toBeNull();
+  expect((await click(null, { tgid: '1', campaign_id: '2' })).status).toBe(401);
+  expect((await click('invalid')).status).toBe(401);
+
+  const results = await Promise.all([click(paid.clickTicket), click(paid.clickTicket)]);
+  expect(results.map(r => r.status)).toEqual([204, 204]);
+  const rows = () => env.DB.prepare(
+    'SELECT tgid, campaign_id, clicked_at FROM gs_mini_app_registration_clicks ORDER BY rowid'
+  ).all().then(result => result.results);
+  const first = await rows();
+  expect(first).toEqual([{ tgid: String(visitor), campaign_id: '72156', clicked_at: expect.stringMatching(/^\d{4}-.*Z$/) }]);
+  expect((await click(paid.clickTicket)).status).toBe(204);
+  expect(await rows()).toEqual(first);
+  expect((await click(organic.clickTicket, { tgid: '1', campaign_id: '2' })).status).toBe(204);
+  expect((await click((await open('gs_72156')).clickTicket)).status).toBe(204);
+  const all = await rows();
+  expect(all.map(({ tgid, campaign_id }) => [tgid, campaign_id])).toEqual([
+    [String(visitor), '72156'], [String(visitor), null], [String(visitor), '72156'],
+  ]);
+});
+
 it('binds the optional /start card to the original visitor and keeps the campaign in its launch',async()=>{
   const settings=config();
   const path='/webhooks/100018';
@@ -110,9 +145,14 @@ it('binds the optional /start card to the original visitor and keeps the campaig
   const headers={'X-Telegram-Bot-Api-Secret-Token':hook};
   expect((await miniAppRoute(post(path,update,headers),settings,path,null,fetcher)).status).toBe(200);
   expect((await worker.fetch(post('/mini-app/open',{launch,initData:data(9002,'')}),settings)).status).toBe(403);
-  const opened=await worker.fetch(post('/mini-app/open',{launch,initData:data(9001,'')}),settings);
+  const opened=await worker.fetch(post('/mini-app/open',{launch,initData:data(9001,'gs_222')}),settings);
   expect(opened.status).toBe(200);
-  const ref=new URL((await opened.json()).url).searchParams.get('record');
+  const {url,clickTicket}=await opened.json();
+  const ref=new URL(url).searchParams.get('record');
   const resolved=await worker.fetch(post('/mini-app/resolve',{ref},{Authorization:'Bearer '+resolver}),settings);
   expect(await resolved.json()).toEqual({tgid:'9001',campaignid:'72156'});
+  expect((await worker.fetch(post('/mini-app/register-click',{clickTicket:launch}),settings)).status).toBe(401);
+  expect((await worker.fetch(post('/mini-app/register-click',{clickTicket}),settings)).status).toBe(204);
+  expect(await env.DB.prepare('SELECT tgid, campaign_id FROM gs_mini_app_registration_clicks').first())
+    .toEqual({tgid:'9001',campaign_id:'72156'});
 });

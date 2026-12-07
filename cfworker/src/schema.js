@@ -1,9 +1,11 @@
 import initialSchema from '../migrations/0001_init.sql';
 import miniAppSchema from '../migrations/0002_mini_app_attribution.sql';
+import registrationClicks from '../migrations/0003_mini_app_registration_clicks.sql';
 import { Failure } from '../../auto-register/api/errors.js';
 
 const initialized = new WeakSet();
 const miniAppInitialized = new WeakSet();
+const clicksInitialized = new WeakSet();
 // Cache only successful initialization. Concurrent first requests can each run
 // the idempotent batch; no request awaits another request's in-flight I/O.
 async function applyMigration(db,sql,name,cache) {
@@ -27,4 +29,8 @@ export function ensureSchema(db) {
 
 export function ensureMiniAppSchema(db) {
   return applyMigration(db,miniAppSchema,'0002_mini_app_attribution.sql',miniAppInitialized);
+}
+
+export function ensureRegistrationClickSchema(db) {
+  return applyMigration(db,registrationClicks,'0003_mini_app_registration_clicks.sql',clicksInitialized);
 }
