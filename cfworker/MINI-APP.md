@@ -52,7 +52,7 @@ Worker 在首次有效归因请求时自动建立 `gs_mini_app_attribution`。�
 | 2026-12-08 | 生产版本 `5e3907bd` 上线图片欢迎卡片，但当时提供的入口脚本漏掉了两种点击日志。漏记期间无法从点击表补回。 |
 | 2026-12-08 | 合并后的生产版本 `4bcde5a9` 对应源码 `b720e19`。公网回读确认欢迎图和两种点击脚本同时存在，两个点击接口均拒绝无凭据请求。有效写入、重复点击去重和全量导出已在隔离环境验证。[Worker 发布记录](https://dash.cloudflare.com/a7710bda07412b348687659dd197ed06/workers/services/view/aquawon-tma/production/deployments) |
 
-1. 在 `codex/aquawon-tma-cfworker` 分支的 `cfworker/` 目录运行 `npm ci`、`npm run check`、`npm test`，再运行 `npx wrangler deploy --config wrangler.aquawon.jsonc --dry-run`。卡片测试会检查 `sendPhoto`、JPEG 字节摘要、按钮和用户绑定，并用模拟 Campaign 核对短码还原。[测试源码](test/mini-app.test.js)
+1. 在 `feature-cfworker` 分支的 `cfworker/` 目录运行 `npm ci`、`npm run check`、`npm test`，再运行 `npx wrangler deploy --config wrangler.aquawon.jsonc --dry-run`。卡片测试会检查 `sendPhoto`、JPEG 字节摘要、按钮和用户绑定，并用模拟 Campaign 核对短码还原。[测试源码](test/mini-app.test.js)
 2. 发布命令为 `npx wrangler deploy --config wrangler.aquawon.jsonc`。记录源提交和 Cloudflare **Deployments** 中实际承接生产流量的 Worker 版本；两者需要分别核对。此分支的专用构建使用 [wrangler.aquawon.jsonc](wrangler.aquawon.jsonc)，将 SQL、CSS 和 JPEG 一起打包。
 3. 核对 `GET /health` 返回 200，再比对卡片图片。下面两条命令应输出相同摘要。当前素材为 438339 字节，SHA-256 为 `32176a531cf064537a491f17e03f7df46da52e69674b2ec60f3034e8a348e963`。
 

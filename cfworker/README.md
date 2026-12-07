@@ -37,7 +37,7 @@ ORDER BY clicked_at, rowid;
 
 ### 将整个时间段导出为 CSV
 
-在本仓库 `codex/aquawon-tma-cfworker` 分支使用 Node.js 22.12 或以上版本。执行账号需要 AquaWon D1 的读取权限。首次使用时在 `cfworker/` 目录运行 `npm ci`，再用 `npx wrangler login` 登录 GatherStar 的 Cloudflare 账号。已有 Wrangler 凭据可直接使用。[Wrangler D1 命令](https://developers.cloudflare.com/d1/wrangler-commands/#d1-execute)
+在本仓库 `feature-cfworker` 分支使用 Node.js 22.12 或以上版本。执行账号需要 AquaWon D1 的读取权限。首次使用时在 `cfworker/` 目录运行 `npm ci`，再用 `npx wrangler login` 登录 GatherStar 的 Cloudflare 账号。已有 Wrangler 凭据可直接使用。[Wrangler D1 命令](https://developers.cloudflare.com/d1/wrangler-commands/#d1-execute)
 
 ```sh
 node scripts/export-registration-clicks.mjs --from 2026-12-07T00:00:00Z --to 2026-12-08T00:00:00Z --out aquawon-2026-12-07.csv

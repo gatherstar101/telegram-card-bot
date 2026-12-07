@@ -4,7 +4,7 @@
 
 **Cloudflare 版本只需安装和构建 `cfworker/`，部署整个仓库中的共享业务代码。** 无需部署 MySQL、Redis 或 Docker。`auto-register/` 保留原 Node.js Docker 部署方式，`card-bot/` 保留 Legacy 单 Bot 卡片 Worker。
 
-维护 `@aquawon_bot` 时，使用 `codex/aquawon-tma-cfworker` 分支的独立 Worker `aquawon-tma`。它接收私聊 `/start`、发送带小程序按钮的图片卡片，并将广告归因短码带入 AquaWon 注册页。下文的邮箱登录、创建 Bot 和 Channel 步骤属于通用自动化平台。
+维护 `@aquawon_bot` 时，使用 `feature-cfworker` 分支的独立 Worker `aquawon-tma`。它接收私聊 `/start`、发送带小程序按钮的图片卡片，并将广告归因短码带入 AquaWon 注册页。下文的邮箱登录、创建 Bot 和 Channel 步骤属于通用自动化平台。
 
 - [AquaWon 入口链接、欢迎卡片维护和发布验收](cfworker/MINI-APP.md)
 - [按时间查询和导出 AquaWon 注册点击日志](cfworker/README.md#aquawon-click-logs)
