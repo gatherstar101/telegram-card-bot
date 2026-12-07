@@ -68,8 +68,10 @@ it('binds the optional /start card to the original visitor and keeps the campaig
   const update={update_id:42,message:{chat:{id:9001,type:'private'},from:{id:9001},text:'/start gs_72156'}};
   let launch;
   const fetcher=async(url,options)=>{
-    expect(url).toBe('https://api.telegram.org/bot'+botToken+'/sendMessage');
-    const payload=JSON.parse(options.body);
+    const outbound = new Request(url, options);
+    expect(outbound.url).toBe('https://api.telegram.org/bot'+botToken+'/sendMessage');
+    expect(outbound.redirect).toBe('manual');
+    const payload = await outbound.json();
     launch=new URL(payload.reply_markup.inline_keyboard[0][0].web_app.url).searchParams.get('launch');
     return Response.json({ok:true});
   };

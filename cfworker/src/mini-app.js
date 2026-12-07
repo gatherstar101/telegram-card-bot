@@ -167,7 +167,7 @@ async function webhook(request, env, fetcher) {
   const result = await fetcher('https://api.telegram.org/bot' + bot.token + '/sendMessage', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    redirect: 'error',
+    redirect: 'manual',
     signal: AbortSignal.timeout(10000),
     body: JSON.stringify({
       chat_id: message.chat.id, text: 'เปิด AquaWon',
