@@ -8,6 +8,8 @@
 
 `feature-cfworker` 是另行维护的 Cloudflare Workers 适配分支，请以[该分支文档](https://github.com/gatherstar101/telegram-card-bot/tree/feature-cfworker)为准；它与已弃用的 `card-bot/` 不是同一个项目。
 
+AquaWon 的注册点击日志保存在 Cloudflare D1 的 `aquawon-tma-attribution`。可按 UTC+0 起止时间查询全部明细，字段 `open_mode` 区分小程序内注册（`tma`）和打开外部浏览器（`browser`）。查询 SQL 和完整时段的 CSV 导出命令见 [AquaWon 注册点击日志 README](https://github.com/gatherstar101/telegram-card-bot/blob/codex/aquawon-tma-cfworker/cfworker/README.md#aquawon-click-logs)。
+
 本版本提供 API 和 JSON 配置预览，没有新增网页前端，也没有用户 API Key。普通用户使用平台 Bearer 会话，管理员由必填运行时 `ADMIN_EMAIL`、`ADMIN_PASSWORD` 直接初始化，无需邮件验证。
 
 - [统一开通与发布](#product-flow)
