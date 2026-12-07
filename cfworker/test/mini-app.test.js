@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers';
 import { beforeEach,it,expect } from 'vitest';
 import { reset } from 'cloudflare:test';
 import worker from '../src/index.js';
+import aquaWonWorker from '../src/aquawon.js';
 import { miniAppRoute } from '../src/mini-app.js';
 
 const botToken = '100018:' + 'a'.repeat(35);
@@ -33,6 +34,20 @@ function data(id=9001,source='gs_72156',token=botToken) {
 }
 
 beforeEach(async()=>{await reset();});
+
+it('serves the standalone AquaWon Worker and initializes only its attribution schema', async () => {
+  const settings = config();
+  const health = await aquaWonWorker.fetch(new Request('https://bot.example.test/health'), settings);
+  expect(await health.json()).toEqual({ ok: true });
+  const opened = await aquaWonWorker.fetch(post('/mini-app/open', { initData: data() }), settings);
+  expect(opened.status).toBe(200);
+  const ref = new URL((await opened.json()).url).searchParams.get('record');
+  const resolved = await aquaWonWorker.fetch(post('/mini-app/resolve', { ref }, { Authorization: 'Bearer ' + resolver }), settings);
+  expect(await resolved.json()).toEqual({ tgid: '9001', campaignid: '72156' });
+  const schema = await env.DB.prepare('SELECT name FROM d1_migrations ORDER BY name').all();
+  expect(schema.results).toEqual([{ name: '0002_mini_app_attribution.sql' }]);
+  expect((await aquaWonWorker.fetch(new Request('https://bot.example.test/v1/accounts'), settings)).status).toBe(404);
+});
 
 it('opens a single environment-configured Bot, stores an opaque D1 record, and resolves only with the Relay secret',async()=>{
   const settings=config();

@@ -1,6 +1,6 @@
 # AquaWon Mini App 接入
 
-部署此分支时沿用现有 Worker，Workers Builds 的 Root directory 为 `cfworker`，Build command 为 `npm run build`，Deploy command 为 `npm run deploy`。Worker 使用现有 `DB` D1 绑定。AquaWon Bot 由 BotFather 创建，通过 Cloudflare Secret 加入 Worker，无需走个人账号或 Docker 的 Bot 创建流程。
+GatherStar 的独立 Worker `aquawon-tma` 通过 `src/aquawon.js` 提供 Mini App、短码解析和健康检查。它的 D1 绑定为 `DB → aquawon-tma-attribution`。在 `cfworker` 目录运行 `npm ci` 后，可用 `npx wrangler deploy --config wrangler.aquawon.jsonc --dry-run` 检查构建，发布命令为 `npx wrangler deploy --config wrangler.aquawon.jsonc`。正式 Bot 由 BotFather 创建，运行变量保存在 Cloudflare。
 
 ## 在 Cloudflare 配置
 
@@ -11,7 +11,7 @@
 | `TMA_BOT_TOKEN` | Secret | BotFather 创建的 AquaWon 生产 Bot Token |
 | `TMA_LANDING_URL` | Text | 客户原 HTTPS 注册链接，保留完整参数和一个 `record={record_data}` |
 | `TMA_RESOLVER_SECRET` | Secret | 至少 32 字符，与 S2S Relay 的 `TMA_ATTRIBUTION_RESOLVER_SECRET` 相同 |
-| `AUTH_HMAC_SECRET` | Secret | 复用 Worker 原有密钥，用于归因记录加密，保持原值 |
+| `AUTH_HMAC_SECRET` | Secret | 首次配置至少 32 字符的随机密钥并妥善保存。后续部署复用原值，以便解析已保存的归因记录 |
 | `PUBLIC_BASE_URL` | Text | Worker 的实际公网 HTTPS 源地址，已有值则复用 |
 | `TMA_WEBHOOK_SECRET` | Secret | 可选，32–256 位字母、数字、下划线或短横线，仅 `/start` 卡片入口需要 |
 
