@@ -15,7 +15,12 @@
   "rules": [
     {
       "type": "Text",
-      "globs": ["**/*.sql"],
+      "globs": ["**/*.sql", "**/*.css"],
+      "fallthrough": true
+    },
+    {
+      "type": "Data",
+      "globs": ["**/*.jpg"],
       "fallthrough": true
     }
   ]

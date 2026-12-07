@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Failure } from '../../auto-register/api/errors.js';
 import { bodyOf, json } from './http.js';
+import miniAppStyles from './mini-app.css';
+import aquaWonLogo from './aquawon-logo.jpg';
 
 const refPattern = /^gs_tma_[a-zA-Z0-9_-]{32}$/;
 const botIdPattern = /^[1-9]\d{0,15}$/;
@@ -179,13 +181,13 @@ async function webhook(request, env, fetcher) {
 }
 
 export async function miniAppRoute(request, env, path, ensureSchema, fetcher = fetch) {
-  if (request.method === 'GET' && (path === '/mini-app' || path === '/mini-app.js')) {
+  const asset = miniAppAssets.get(path);
+  if (request.method === 'GET' && asset) {
     configuredBot(env);
-    const page = path === '/mini-app';
-    return new Response(page ? miniAppHtml : miniAppScript, { headers: {
-      'Content-Type': page ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8',
+    return new Response(asset.body, { headers: {
+      'Content-Type': asset.type,
       'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'none'; script-src 'self' https://telegram.org; connect-src 'self'; base-uri 'none'; form-action 'none'",
+      'Content-Security-Policy': "default-src 'none'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'",
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
     } });
@@ -195,7 +197,7 @@ export async function miniAppRoute(request, env, path, ensureSchema, fetcher = f
     if (path === '/mini-app/resolve') return resolveRegistration(request, env, ensureSchema);
     if (isConfiguredMiniAppBot(path, env)) return webhook(request, env, fetcher);
   }
-  if (path === '/mini-app' || path === '/mini-app.js' || path.startsWith('/mini-app/') || isConfiguredMiniAppBot(path, env)) {
+  if (asset || path.startsWith('/mini-app/') || isConfiguredMiniAppBot(path, env)) {
     throw new Failure(405, '不支持此请求方式');
   }
 }
@@ -204,16 +206,26 @@ export const miniAppHtml = `<!doctype html>
 <html lang="th">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>สมัครสมาชิก</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111b26">
+  <title>สมัครสมาชิกกับ AquaWon</title>
+  <link rel="stylesheet" href="/mini-app/entry.css">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <script src="/mini-app.js" defer></script>
 </head>
 <body>
-  <main>
-    <p id="status" role="status">กำลังเปิดหน้าสมัครสมาชิก…</p>
-    <p><a id="continue" hidden>สมัครสมาชิก</a></p>
-    <p><button id="browser" hidden type="button">เปิดในเบราว์เซอร์</button></p>
+  <main class="entry">
+    <div class="brand">
+      <img src="/mini-app/logo.jpg" width="512" height="512" alt="">
+    </div>
+    <div class="content">
+      <h1>สมัครสมาชิกกับ AquaWon</h1>
+      <p id="status" role="status">กำลังเปิดหน้าสมัครสมาชิก…</p>
+      <div class="actions" id="actions" hidden>
+        <a class="action primary" id="continue">สมัครสมาชิก<span aria-hidden="true">→</span></a>
+        <button class="action secondary" id="browser" type="button">เปิดในเบราว์เซอร์<span aria-hidden="true">↗</span></button>
+      </div>
+    </div>
   </main>
 </body>
 </html>`;
@@ -241,13 +253,19 @@ async function openRegistration() {
     const link = document.getElementById('continue');
     const browser = document.getElementById('browser');
     link.href = url;
-    link.hidden = false;
     browser.addEventListener('click', () => app.openLink(url));
-    browser.hidden = false;
-    status.textContent = 'สมัครสมาชิกกับ AquaWon';
+    status.hidden = true;
+    document.getElementById('actions').hidden = false;
   } catch {
     status.textContent = 'ไม่สามารถเปิดหน้าสมัครสมาชิกได้ กรุณากลับไปที่บอตแล้วลองใหม่';
   }
 }
 openRegistration();
 `;
+
+const miniAppAssets = new Map([
+  ['/mini-app', { body: miniAppHtml, type: 'text/html; charset=utf-8' }],
+  ['/mini-app.js', { body: miniAppScript, type: 'text/javascript; charset=utf-8' }],
+  ['/mini-app/entry.css', { body: miniAppStyles, type: 'text/css; charset=utf-8' }],
+  ['/mini-app/logo.jpg', { body: aquaWonLogo, type: 'image/jpeg' }],
+]);

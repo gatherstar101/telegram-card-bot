@@ -35,6 +35,23 @@ function data(id=9001,source='gs_72156',token=botToken) {
 
 beforeEach(async()=>{await reset();});
 
+it('serves the entry stylesheet and logo under the page content security policy', async () => {
+  const get = path => aquaWonWorker.fetch(new Request('https://bot.example.test' + path), config());
+  const page = await get('/mini-app');
+  const html = await page.text();
+  const policy = page.headers.get('content-security-policy');
+  expect(policy).toContain("style-src 'self'");
+  expect(policy).toContain("img-src 'self'");
+  expect(html).toContain('href="/mini-app/entry.css"');
+  expect(html).toContain('src="/mini-app/logo.jpg"');
+  const css = await get('/mini-app/entry.css');
+  expect(css.headers.get('content-type')).toContain('text/css');
+  expect(await css.text()).toContain('.brand');
+  const logo = await get('/mini-app/logo.jpg');
+  expect(logo.headers.get('content-type')).toBe('image/jpeg');
+  expect([...new Uint8Array(await logo.arrayBuffer()).subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+});
+
 it('serves the standalone AquaWon Worker and initializes only its attribution schema', async () => {
   const settings = config();
   const health = await aquaWonWorker.fetch(new Request('https://bot.example.test/health'), settings);

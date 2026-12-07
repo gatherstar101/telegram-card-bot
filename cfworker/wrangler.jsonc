@@ -47,8 +47,14 @@
     {
       "type": "Text",
       "globs": [
-        "**/*.sql"
+        "**/*.sql",
+        "**/*.css"
       ],
+      "fallthrough": true
+    },
+    {
+      "type": "Data",
+      "globs": ["**/*.jpg"],
       "fallthrough": true
     }
   ]
