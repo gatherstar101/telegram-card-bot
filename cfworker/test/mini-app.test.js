@@ -10,6 +10,12 @@ const resolver = 'local-unit-test-resolver-secret-42';
 const hook = 'local-unit-test-webhook-secret-42';
 const config = () => ({
   ...env,
+  // reset() clears local D1 between tests. Give each test a fresh binding,
+  // as in bootstrap.test.js, so first-request migrations run on that database.
+  DB: {
+    prepare: sql => env.DB.prepare(sql),
+    batch: statements => env.DB.batch(statements),
+  },
   TMA_BOT_TOKEN: botToken,
   TMA_RESOLVER_SECRET: resolver,
   TMA_WEBHOOK_SECRET: hook,
@@ -71,6 +77,7 @@ it('binds the optional /start card to the original visitor and keeps the campaig
   expect((await miniAppRoute(post(path,update,headers),settings,path,null,fetcher)).status).toBe(200);
   expect((await worker.fetch(post('/mini-app/open',{launch,initData:data(9002,'')}),settings)).status).toBe(403);
   const opened=await worker.fetch(post('/mini-app/open',{launch,initData:data(9001,'')}),settings);
+  expect(opened.status).toBe(200);
   const ref=new URL((await opened.json()).url).searchParams.get('record');
   const resolved=await worker.fetch(post('/mini-app/resolve',{ref},{Authorization:'Bearer '+resolver}),settings);
   expect(await resolved.json()).toEqual({tgid:'9001',campaignid:'72156'});
