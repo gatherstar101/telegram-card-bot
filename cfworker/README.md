@@ -49,7 +49,7 @@ node scripts/export-registration-clicks.mjs --from 2026-12-07T00:00:00Z --to 202
 
 ## AquaWon 私聊启动名单
 
-在 Cloudflare 打开 **D1 → aquawon-tma-attribution → Console**。专用 Worker 收到已通过 Webhook 鉴权的私聊 `/start` 时，将该会话的 Telegram `chat_id` 以文本写入 `gs_mini_app_start_recipients`。带参数的 `/start gs_72156` 同样计入。每个会话只有一行，`first_started_at` 是 D1 首次将它写入名单的 UTC+0 时间。收录从此功能上线后开始，群消息、打开小程序及点击注册按钮均不会将用户加入名单。
+在 Cloudflare 打开 **D1 → aquawon-tma-attribution → Console**。专用 Worker 收到已通过 Webhook 鉴权的私聊 `/start` 时，将该会话的 Telegram `chat_id` 以文本写入 `gs_mini_app_start_recipients`。带参数的 `/start gs_72156` 同样计入。每个会话只有一行，`first_started_at` 是 D1 首次将它写入名单的 UTC+0 时间。名单从 2026-12-08 14:44:14 UTC 起收录。群聊、直接打开小程序和注册按钮点击均不触发收录。旧版的按钮点击和广告归因记录只能核实相应行为，无法据此还原此前所有私聊启动者。
 
 运行以下 SQL 查询累计去重人数。
 

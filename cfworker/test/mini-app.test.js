@@ -196,7 +196,7 @@ it('upgrades the original click table under concurrent writes and keeps legacy r
 it('binds the optional /start card to the original visitor and keeps the campaign in its launch',async()=>{
   const settings=config();
   const path='/webhooks/100018';
-  const update={update_id:42,message:{chat:{id:9001,type:'private'},from:{id:9001},text:'/start gs_72156'}};
+  const update={update_id:42,message:{chat:{id:9001,type:'private'},from:{id:9001},text:'/start@AquaWon_Bot gs_72156'}};
   let launch;
   const fetcher=async(url,options)=>{
     const outbound = new Request(url, options);
@@ -277,4 +277,20 @@ it('ignores other messages and excludes unauthorized requests and the generic Wo
   expect((await worker.fetch(post(webhookPath, update, webhookHeaders), settings)).status).toBe(200);
   expect(send).toHaveBeenCalledOnce();
   expect(await env.DB.prepare("SELECT name FROM sqlite_master WHERE name='gs_mini_app_start_recipients'").first()).toBeNull();
+});
+
+it('enrolls explicitly addressed private starts only when the username matches AquaWon', async () => {
+  const settings = config();
+  const send = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ok: true }));
+  for (const [id, command] of [
+    [5001234567, '/start@other_bot gs_72156'],
+    [5001234568, '/start@aquawon_bot'],
+    [5001234569, '/start@AqUaWoN_BoT gs_72156'],
+  ]) {
+    const response = await aquaWonWorker.fetch(post(webhookPath, privateStart(id, command), webhookHeaders), settings);
+    expect(response.status).toBe(200);
+  }
+  expect(send).toHaveBeenCalledTimes(3);
+  expect((await env.DB.prepare('SELECT chat_id FROM gs_mini_app_start_recipients ORDER BY chat_id').all()).results)
+    .toEqual([{ chat_id: '5001234568' }, { chat_id: '5001234569' }]);
 });
