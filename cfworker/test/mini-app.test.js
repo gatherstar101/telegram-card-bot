@@ -95,6 +95,40 @@ it('rejects a different Bot signature and strips the placeholder on visits witho
   expect(new URL((await opened.json()).url).searchParams.has('record')).toBe(false);
 });
 
+it('selects the mobile registration tab inside the TMA and keeps the original browser URL', async () => {
+  const settings = config();
+  settings.TMA_LANDING_URL = 'https://aquawon.com/?code=CC6OGF&signup=1&aw_lang=th&utm_source=gatherstar&record={record_data}';
+  const open = async source => {
+    const response = await aquaWonWorker.fetch(post('/mini-app/open', { initData: data(9001, source) }), settings);
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  for (const source of ['gs_72156', '']) {
+    const { url, inAppUrl } = await open(source);
+    const browser = new URL(url);
+    expect(browser.hash).toBe('');
+    expect(inAppUrl).toBe(url + '#/register?method=mobile');
+    expect(browser.searchParams.get('code')).toBe('CC6OGF');
+    expect(browser.searchParams.get('aw_lang')).toBe('th');
+    expect(browser.searchParams.get('utm_source')).toBe('gatherstar');
+    const ref = browser.searchParams.get('record');
+    if (source) {
+      const response = await aquaWonWorker.fetch(post('/mini-app/resolve', { ref }, { Authorization: 'Bearer ' + resolver }), settings);
+      expect(await response.json()).toEqual({ tgid: '9001', campaignid: '72156' });
+    } else {
+      expect(ref).toBeNull();
+    }
+  }
+  for (const landing of [
+    'https://customer.example.test/?signup=1&record={record_data}',
+    'https://aquawon.com/?signup=1&record={record_data}#/existing',
+  ]) {
+    settings.TMA_LANDING_URL = landing;
+    const { url, inAppUrl } = await open('');
+    expect(inAppUrl).toBe(url);
+  }
+});
+
 it('logs each button once per verified opening, including organic traffic', async () => {
   const settings = config();
   const visitor = 5001234567;

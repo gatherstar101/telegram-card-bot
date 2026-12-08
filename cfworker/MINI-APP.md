@@ -29,7 +29,7 @@ Worker 在首次有效归因请求时自动建立 `gs_mini_app_attribution`。�
 
 投放平台应把 `{campaign_id}` 替换为 1–12 位正整数，首位不能为零，例如 `gs_72156`。小程序通过 `POST /mini-app/open` 提交 Telegram `initData` 与可选的卡片 `launch`。Worker 验证 Telegram 签名和签发时间（有效期 15 分钟）。卡片的 `launch` 绑定接收用户并在 24 小时后过期。要保留原广告归因，过期后从相同 Campaign 的链接重新进入并点击「开始」。通过卡片启动时，Campaign 取自 `launch`，即使 `initData` 中没有 `start_param` 也能归因。
 
-有效 Campaign 的落地页包含 `record=gs_tma_<32位URL安全字符>`。用户通过小程序内「สมัครสมาชิก」或外部浏览器「เปิดในเบราว์เซอร์」继续时，两个按钮使用相同的完整注册 URL。后者调用 Telegram 的 `openLink`。客户完成注册后须回传原样保存的短码。
+有效 Campaign 的落地页包含 `record=gs_tma_<32位URL安全字符>`。小程序内的「สมัครสมาชิก」在 AquaWon 首页注册链接后附加 `#/register?method=mobile`，打开注册弹窗时默认选中「มือถือ」（手机号）。外部浏览器按钮「เปิดในเบราว์เซอร์」通过 Telegram 的 `openLink` 打开原注册链接，使用网站默认的登录方式。两个按钮保留相同的邀请码、语言、来源和归因短码。客户完成注册后须回传原样保存的短码。
 
 ## 修改图片欢迎卡片
 

@@ -120,7 +120,13 @@ function registrationResponse(bot, destination, tgid, campaignId) {
   const clickTicket = seal(launchKey(bot), 'registration-click:' + bot.id, {
     id: randomBytes(16).toString('hex'), tgid, campaignId, expiresAt: Date.now() + 86400000,
   });
-  return json({ url: destination.href, clickTicket });
+  const url = destination.href;
+  // AquaWon's registration dialog reads the method from the hash router.
+  if (destination.origin === 'https://aquawon.com' && destination.pathname === '/' &&
+      destination.searchParams.get('signup') === '1' && !destination.hash) {
+    destination.hash = '/register?method=mobile';
+  }
+  return json({ url, inAppUrl: destination.href, clickTicket });
 }
 
 async function recordRegistrationClick(request, env, openMode) {
@@ -311,10 +317,10 @@ async function openRegistration() {
       body: JSON.stringify({ launch, bot, initData: app.initData }),
     });
     if (!response.ok) throw new Error();
-    const { url, clickTicket } = await response.json();
+    const { url, inAppUrl = url, clickTicket } = await response.json();
     const link = document.getElementById('continue');
     const browser = document.getElementById('browser');
-    link.href = url;
+    link.href = inAppUrl;
     let navigating = false;
     link.addEventListener('click', async event => {
       if (!clickTicket || event.defaultPrevented || event.button !== 0 ||
@@ -332,7 +338,7 @@ async function openRegistration() {
       } finally {
         clearTimeout(timeout);
         navigating = false;
-        window.location.assign(url);
+        window.location.assign(inAppUrl);
       }
     });
     browser.addEventListener('click', () => {
