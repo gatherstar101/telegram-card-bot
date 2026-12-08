@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { env } from 'cloudflare:workers';
-import { beforeEach,it,expect } from 'vitest';
+import { afterEach,beforeEach,it,expect,vi } from 'vitest';
 import { reset } from 'cloudflare:test';
 import worker from '../src/index.js';
 import aquaWonWorker from '../src/aquawon.js';
@@ -35,6 +35,7 @@ function data(id=9001,source='gs_72156',token=botToken) {
 }
 
 beforeEach(async()=>{await reset();});
+afterEach(()=>vi.restoreAllMocks());
 
 it('serves the entry stylesheet and logo under the page content security policy', async () => {
   const get = path => aquaWonWorker.fetch(new Request('https://bot.example.test' + path), config());
@@ -226,4 +227,54 @@ it('binds the optional /start card to the original visitor and keeps the campaig
   expect((await worker.fetch(post('/mini-app/register-click',{clickTicket}),settings)).status).toBe(204);
   expect(await env.DB.prepare('SELECT tgid, campaign_id FROM gs_mini_app_registration_clicks').first())
     .toEqual({tgid:'9001',campaign_id:'72156'});
+});
+
+const webhookPath = '/webhooks/100018';
+const webhookHeaders = { 'X-Telegram-Bot-Api-Secret-Token': hook };
+const privateStart = (id, text = '/start') => ({
+  update_id: 42, message: { chat: { id, type: 'private' }, from: { id }, text },
+});
+
+it('enrolls each private chat once before sending, including when Telegram retries a failed welcome', async () => {
+  const settings = config();
+  const send = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockImplementation(async () => Response.json({ ok: true }));
+  const receive = (update, bindings = settings) => aquaWonWorker.fetch(post(webhookPath, update, webhookHeaders), bindings);
+  const update = privateStart(5001234567);
+  expect((await receive(update, { ...settings, DB: undefined })).status).toBe(503);
+  expect(send).not.toHaveBeenCalled();
+  expect((await receive(update)).status).toBe(502);
+  const rows = () => env.DB.prepare('SELECT chat_id, first_started_at FROM gs_mini_app_start_recipients ORDER BY chat_id').all()
+    .then(result => result.results);
+  const first = await rows();
+  expect(first).toEqual([{ chat_id: '5001234567', first_started_at: expect.any(String) }]);
+  expect(new Date(first[0].first_started_at).toISOString()).toBe(first[0].first_started_at);
+  const retries = await Promise.all([receive(update), receive({ ...privateStart(5001234567, '/start gs_72156'), update_id: 43 })]);
+  expect(retries.map(response => response.status)).toEqual([200, 200]);
+  expect(await rows()).toEqual(first);
+  expect((await receive({ ...privateStart(5001234568, '/start gs_72156'), update_id: 44 })).status).toBe(200);
+  expect((await rows()).map(row => row.chat_id)).toEqual(['5001234567', '5001234568']);
+  expect(send).toHaveBeenCalledTimes(4);
+  expect((await env.DB.prepare('SELECT name FROM d1_migrations').all()).results)
+    .toEqual([{ name: '0005_mini_app_start_recipients.sql' }]);
+});
+
+it('ignores other messages and excludes unauthorized requests and the generic Worker from recipient collection', async () => {
+  const settings = config();
+  const send = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ok: true }));
+  const update = privateStart(5001234567);
+  const message = update.message;
+  expect((await aquaWonWorker.fetch(post(webhookPath, update), settings)).status).toBe(403);
+  for (const invalid of [
+    { ...message, text: 'hello' }, { ...message, text: '/start two arguments' },
+    { ...message, chat: { ...message.chat, type: 'group' } },
+    { ...message, chat: { type: 'private' } }, { ...message, chat: { ...message.chat, id: 123 } },
+  ]) {
+    expect((await aquaWonWorker.fetch(post(webhookPath, { ...update, message: invalid }, webhookHeaders), settings)).status).toBe(200);
+  }
+  expect(send).not.toHaveBeenCalled();
+  expect((await worker.fetch(post(webhookPath, update, webhookHeaders), settings)).status).toBe(200);
+  expect(send).toHaveBeenCalledOnce();
+  expect(await env.DB.prepare("SELECT name FROM sqlite_master WHERE name='gs_mini_app_start_recipients'").first()).toBeNull();
 });
