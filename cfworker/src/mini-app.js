@@ -204,14 +204,15 @@ async function webhook(request, env, fetcher, recordStartRecipient) {
   if (!equal(request.headers.get('X-Telegram-Bot-Api-Secret-Token'), secret)) throw new Failure(403, 'Webhook 密钥错误');
   const update = await bodyOf(request);
   const message = update.message;
-  const start = /^\/start(?:@\w+)?(?:\s+([a-zA-Z0-9_-]{1,64}))?\s*$/.exec(message?.text || '');
+  const start = /^\/start(?:@(\w+))?(?:\s+([a-zA-Z0-9_-]{1,64}))?\s*$/.exec(message?.text || '');
   if (message?.chat?.type !== 'private' || !Number.isSafeInteger(message?.from?.id) || message.from.id <= 0 ||
       message.chat.id !== message.from.id || !Number.isSafeInteger(update.update_id) || !start) return json({ ok: true });
 
-  await recordStartRecipient?.(env.DB, String(message.chat.id));
+  const [, addressedBot, source] = start;
+  await recordStartRecipient?.(env.DB, String(message.chat.id), addressedBot);
   const base = httpsUrl(env.PUBLIC_BASE_URL);
   const destination = new URL('/mini-app', base);
-  const claims = { tgid: String(message.from.id), source: start[1] || null, updateId: update.update_id, expiresAt: Date.now() + 86400000 };
+  const claims = { tgid: String(message.from.id), source: source || null, updateId: update.update_id, expiresAt: Date.now() + 86400000 };
   destination.searchParams.set('launch', seal(launchKey(bot), bot.id, claims));
   const result = await fetcher('https://api.telegram.org/bot' + bot.token + '/sendPhoto', {
     method: 'POST',
