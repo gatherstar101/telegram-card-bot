@@ -37,6 +37,8 @@ Worker 在首次有效归因请求时自动建立 `gs_mini_app_attribution`。�
 
 卡片使用 [src/welcome-v2-003.jpg](src/welcome-v2-003.jpg)，Worker 通过 `welcomePhotoPath` 对应的 `/mini-app/welcome-v2-003.jpg` 提供原始 JPEG。小程序入口页的品牌标志单独使用 [src/aquawon-logo.jpg](src/aquawon-logo.jpg)，样式在 [src/mini-app.css](src/mini-app.css)。换新图片时同步更新对应的导入、资源路径及卡片测试里的预期路径和 SHA-256。用户再次发送 `/start` 就能收到新版本卡片。
 
+专用 Worker 在发送欢迎卡片前，将通过 Webhook 鉴权的私聊 `/start` 记入名单。同一聊天重复启动只保留首次入名单的 UTC+0 时间。人数查询与单列 CSV 导出见 [AquaWon 私聊启动名单](README.md#aquawon-start-recipients)。
+
 ## 注册按钮点击日志
 
 入口页调用 `POST /mini-app/register-click` 记录 `tma` 点击，调用 `POST /mini-app/browser-click` 记录 `browser` 点击。两者使用 `/mini-app/open` 返回的 24 小时 `clickTicket`。每次页面打开、每种方式各计一次。外部浏览器在用户点击时立即打开，小程序内跳转最多等候日志写入 1.5 秒。点击上传失败仍允许继续注册。数据写入 `gs_mini_app_registration_clicks`，查询 UTC 明细和导出 CSV 见 [AquaWon 注册点击日志](README.md#aquawon-click-logs)。

@@ -197,7 +197,7 @@ export function isConfiguredMiniAppBot(path, env) {
   return Boolean(botId && env.TMA_WEBHOOK_SECRET && path === '/webhooks/' + botId);
 }
 
-async function webhook(request, env, fetcher) {
+async function webhook(request, env, fetcher, recordStartRecipient) {
   const bot = configuredBot(env);
   const secret = env.TMA_WEBHOOK_SECRET;
   if (!/^[a-zA-Z0-9_-]{32,256}$/.test(secret)) throw new Failure(503, 'TMA Webhook 密钥未正确配置');
@@ -208,6 +208,7 @@ async function webhook(request, env, fetcher) {
   if (message?.chat?.type !== 'private' || !Number.isSafeInteger(message?.from?.id) || message.from.id <= 0 ||
       message.chat.id !== message.from.id || !Number.isSafeInteger(update.update_id) || !start) return json({ ok: true });
 
+  await recordStartRecipient?.(env.DB, String(message.chat.id));
   const base = httpsUrl(env.PUBLIC_BASE_URL);
   const destination = new URL('/mini-app', base);
   const claims = { tgid: String(message.from.id), source: start[1] || null, updateId: update.update_id, expiresAt: Date.now() + 86400000 };
@@ -228,7 +229,7 @@ async function webhook(request, env, fetcher) {
   return json({ ok: true });
 }
 
-export async function miniAppRoute(request, env, path, ensureSchema, fetcher = fetch) {
+export async function miniAppRoute(request, env, path, ensureSchema, fetcher = fetch, recordStartRecipient) {
   const asset = miniAppAssets.get(path);
   const photoHead = request.method === 'HEAD' && path === welcomePhotoPath;
   if ((request.method === 'GET' || photoHead) && asset) {
@@ -246,7 +247,7 @@ export async function miniAppRoute(request, env, path, ensureSchema, fetcher = f
     if (path === '/mini-app/register-click') return recordRegistrationClick(request, env, 'tma');
     if (path === '/mini-app/browser-click') return recordRegistrationClick(request, env, 'browser');
     if (path === '/mini-app/resolve') return resolveRegistration(request, env, ensureSchema);
-    if (isConfiguredMiniAppBot(path, env)) return webhook(request, env, fetcher);
+    if (isConfiguredMiniAppBot(path, env)) return webhook(request, env, fetcher, recordStartRecipient);
   }
   if (asset || path.startsWith('/mini-app/') || isConfiguredMiniAppBot(path, env)) {
     throw new Failure(405, '不支持此请求方式');

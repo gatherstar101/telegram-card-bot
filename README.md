@@ -8,6 +8,7 @@
 
 - [AquaWon 入口链接、欢迎卡片维护和发布验收](cfworker/MINI-APP.md)
 - [按时间查询和导出 AquaWon 注册点击日志](cfworker/README.md#aquawon-click-logs)
+- [查看私聊发送过 /start 的去重人数，导出 chat_id 名单](cfworker/README.md#aquawon-start-recipients)
 - [设计与架构](#architecture)
 - [环境变量](#configuration)
 - [本地运行、构建和云端部署](#build-and-verify)

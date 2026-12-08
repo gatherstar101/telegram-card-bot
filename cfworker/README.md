@@ -45,6 +45,29 @@ node scripts/export-registration-clicks.mjs --from 2026-12-07T00:00:00Z --to 202
 
 起止参数均为 UTC+0。只写日期时按当日 00:00:00 UTC 处理，时间也可以写到毫秒。省略 `--mode` 会导出两种方式，加 `--mode browser` 或 `--mode tma` 可单独导出。选择一个新的输出文件名。脚本在开始时确定记录范围与总数，按写入顺序每批最多读取 500 行，核对总行数后生成一个 CSV。CSV 的 `clicked_at_utc` 列保留 UTC+0 时间。用表格软件导入时，`tgid` 和 `campaign_id` 两列可选文本格式。
 
+<a id="aquawon-start-recipients"></a>
+
+## AquaWon 私聊启动名单
+
+在 Cloudflare 打开 **D1 → aquawon-tma-attribution → Console**。专用 Worker 收到已通过 Webhook 鉴权的私聊 `/start` 时，将该会话的 Telegram `chat_id` 以文本写入 `gs_mini_app_start_recipients`。带参数的 `/start gs_72156` 同样计入。每个会话只有一行，`first_started_at` 是 D1 首次将它写入名单的 UTC+0 时间。收录从此功能上线后开始，群消息、打开小程序及点击注册按钮均不会将用户加入名单。
+
+运行以下 SQL 查询累计去重人数。
+
+```sql
+SELECT COUNT(*) AS unique_private_chats
+FROM gs_mini_app_start_recipients;
+```
+
+导出完整名单时，在维护分支 `feature-cfworker` 的 `cfworker/` 目录运行以下命令。首次使用先运行 `npm ci`，再用有该 D1 读取权限的账号运行 `npx wrangler login`。输出文件可以放到任意现有目录，例如 macOS 的下载文件夹。
+
+```sh
+node scripts/export-start-recipients.mjs --out "$HOME/Downloads/aquawon-start-recipients.csv"
+```
+
+CSV 只有 `chat_id` 一列，每个会话一行。脚本在开始时确定总人数和记录范围，每批最多读取 500 行，核对行数后才生成文件。空表会导出只有 `chat_id` 表头的 CSV。输出文件仅当前用户可读写，已有同名文件时会停止，请换用新文件名。用 Excel 或其他表格工具导入 CSV 时，请将 `chat_id` 列类型选为**文本**，保留完整数字。
+
+若数据库尚未建立名单表，首条有效私聊 `/start` 会触发自动建表。发布时也可以预先应用 [名单迁移](migrations/0005_mini_app_start_recipients.sql)，让有读取权限的同事在收录第一人之前查看人数或导出空表。
+
 <a id="configuration"></a>
 
 ## Cloudflare 运行时变量与资源绑定
